@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Registro de ventas</title>
+</head>
+<body>
+  <h1>Registro de ventas diarias</h1>
+  <p>Productos registrados:</p>
+  <ul id="listaProductos"></ul>
+
+  <h2>1) Crear producto</h2>
+  <label for="productoNombre">Nombre:</label>
+  <input id="productoNombre" type="text">
+  <label for="productoPrecio">Precio:</label>
+  <input id="productoPrecio" type="number" step="0.01" min="0.01">
+  <button id="btnGuardarProducto" type="button">Guardar producto</button>
+
+  <h2>2) Registrar venta</h2>
+  <label for="productoVenta">Producto:</label>
+  <select id="productoVenta"></select>
+  <label for="cantidadVenta">Cantidad:</label>
+  <input id="cantidadVenta" type="number" min="1" value="1">
+  <button id="btnAgregarItem" type="button">Agregar item</button>
+  <button id="btnRegistrarVenta" type="button">Registrar venta</button>
+
+  <p>Items de la venta actual:</p>
+  <ul id="listaItemsVenta"></ul>
+
+  <h2>3) Informe diario</h2>
+  <label for="fechaReporte">Fecha:</label>
+  <input id="fechaReporte" type="date">
+  <button id="btnConsultarReporte" type="button">Consultar informe</button>
+
+  <p>Respuesta JSON del informe:</p>
+  <pre id="reporteJson">[]</pre>
+
+  <p id="status"></p>
+
+  <script>
+    const productoNombre = document.getElementById("productoNombre");
+    const productoPrecio = document.getElementById("productoPrecio");
+    const btnGuardarProducto = document.getElementById("btnGuardarProducto");
+    const productoVenta = document.getElementById("productoVenta");
+    const cantidadVenta = document.getElementById("cantidadVenta");
+    const btnAgregarItem = document.getElementById("btnAgregarItem");
+    const btnRegistrarVenta = document.getElementById("btnRegistrarVenta");
+    const listaProductos = document.getElementById("listaProductos");
+    const listaItemsVenta = document.getElementById("listaItemsVenta");
+    const fechaReporte = document.getElementById("fechaReporte");
+    const btnConsultarReporte = document.getElementById("btnConsultarReporte");
+    const reporteJson = document.getElementById("reporteJson");
+    const status = document.getElementById("status");
+
+    const itemsVenta = [];
+
+    function setStatus(message) {
+      status.textContent = message;
+    }
+
+    async function cargarProductos() {
+      const response = await fetch("/api/productos");
+      const productos = await response.json();
+
+      productoVenta.innerHTML = "";
+      listaProductos.innerHTML = "";
+      for (const p of productos) {
+        const option = document.createElement("option");
+        option.value = p.id;
+        option.textContent = `${p.nombre} - ${p.precio}`;
+        productoVenta.appendChild(option);
+
+        const li = document.createElement("li");
+        li.textContent = `${p.nombre} - ${p.precio}`;
+        listaProductos.appendChild(li);
+      }
+    }
+
+    function pintarItemsVenta() {
+      listaItemsVenta.innerHTML = "";
+      for (const item of itemsVenta) {
+        const li = document.createElement("li");
+        li.textContent = `${item.nombre} x ${item.cantidad}`;
+        listaItemsVenta.appendChild(li);
+      }
+    }
+
+    btnGuardarProducto.addEventListener("click", async () => {
+      try {
+        const body = {
+          nombre: productoNombre.value.trim(),
+          precio: Number(productoPrecio.value)
+        };
+
+        const response = await fetch("/api/productos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err.error || "Error al crear producto");
+        }
+
+        productoNombre.value = "";
+        productoPrecio.value = "";
+        await cargarProductos();
+        setStatus("");
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    btnAgregarItem.addEventListener("click", () => {
+      const id = Number(productoVenta.value);
+      const nombre = productoVenta.options[productoVenta.selectedIndex]?.textContent || "";
+      const cantidad = Number(cantidadVenta.value);
+
+      if (!id || cantidad < 1) {
+        setStatus("Selecciona producto y cantidad valida");
+        return;
+      }
+
+      itemsVenta.push({ productoId: id, cantidad, nombre });
+      cantidadVenta.value = 1;
+      pintarItemsVenta();
+      setStatus("Item agregado");
+    });
+
+    btnRegistrarVenta.addEventListener("click", async () => {
+      if (itemsVenta.length === 0) {
+        setStatus("Agrega al menos un item");
+        return;
+      }
+
+      try {
+        const payload = {
+          items: itemsVenta.map(({ productoId, cantidad }) => ({ productoId, cantidad }))
+        };
+
+        const response = await fetch("/api/ventas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err.error || "Error al registrar venta");
+        }
+
+        itemsVenta.length = 0;
+        pintarItemsVenta();
+        setStatus("Venta registrada");
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    btnConsultarReporte.addEventListener("click", async () => {
+      if (!fechaReporte.value) {
+        setStatus("Selecciona una fecha");
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/reportes/productos-vendidos?fecha=${fechaReporte.value}`);
+        if (!response.ok) {
+          throw new Error("Error al consultar informe");
+        }
+
+        const reporte = await response.json();
+        reporteJson.textContent = JSON.stringify(reporte, null, 2);
+        setStatus("Informe consultado");
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    fechaReporte.value = new Date().toISOString().slice(0, 10);
+    cargarProductos().catch(() => setStatus("No se pudieron cargar productos"));
+  </script>
+</body>
+</html>
